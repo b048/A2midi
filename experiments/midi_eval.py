@@ -86,8 +86,8 @@ def evaluate(ref_midi, pred_midi, ref_start, duration, margin=.1):
         return {"onset":metrics(ro,po,None),"fully_observed_offset":metrics(rf,pf,.2),
                 "excluded_offset_ref":rc,"excluded_offset_pred":pc}
     def count(m,start,end):
-        return sum(c.number==64 and start<=c.time<end for i in m.instruments
-                   if not i.is_drum for c in i.control_changes)
+        return int(sum(bool(c.number==64 and start<=c.time<end) for i in m.instruments
+                       if not i.is_drum for c in i.control_changes))
     return {"key_release":compare(rk,pk),"binary_pedal_sounding":compare(rs,ps),
             "cc64_ref_in_clip":count(ref_midi,ref_start,ref_end),
             "cc64_pred_in_clip":count(pred_midi,0,duration),
@@ -140,4 +140,14 @@ if __name__=="__main__":
         def test_empty(self):
             self.assertIsNone(metrics([],[],None)["f1"])
             self.assertEqual(metrics([(0,1,60)],[],None)["f1"],0.)
+        def test_numpy_midi_controls_are_json_serializable(self):
+            import json
+            m=make([(1,2,60)],[(.5,127),(3,0)])
+            for control in m.instruments[0].control_changes:
+                control.number=np.int64(control.number)
+                control.time=np.float64(control.time)
+            result=evaluate(m,m,0,4)
+            self.assertIs(type(result["cc64_ref_in_clip"]),int)
+            self.assertEqual(result["cc64_ref_in_clip"],2)
+            self.assertEqual(json.loads(json.dumps(result,allow_nan=False)),result)
     unittest.main(verbosity=2)
