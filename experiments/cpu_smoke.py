@@ -61,7 +61,9 @@ def synth():
     rng=np.random.default_rng(73)
     other=.09*np.sin(2*np.pi*110*t)+.045*rng.normal(size=n)*np.exp(-18*(t%.5))
     sf.write(work/"clean.wav",clean,sr)
-    sf.write(work/"mixture.wav",clean+other,sr)
+    # Use explicit stereo to avoid Demucs expanding mono into overlapping views.
+    mix=clean+other
+    sf.write(work/"mixture.wav",np.column_stack((mix,mix)),sr)
     (work/"reference.json").write_text(json.dumps(ref))
     return ref
 if sys.argv[1]=="amt":
@@ -88,6 +90,7 @@ elif sys.argv[1]=="separation":
     elapsed=time.monotonic()-t
     clean,sr=sf.read(work/"clean.wav")
     mix,_=sf.read(work/"mixture.wav")
+    if mix.ndim==2: mix=mix.mean(axis=1)
     stem,rate=sf.read(target)
     assert sr==rate and len(stem)==len(clean)
     if stem.ndim==2: stem=stem.mean(axis=1)
