@@ -1,0 +1,26 @@
+name: MAESTRO test manifest
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/maestro-manifest.yml', 'experiments/maestro_manifest.py']
+permissions:
+  contents: read
+concurrency:
+  group: a2midi-maestro-manifest
+  cancel-in-progress: false
+jobs:
+  manifest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python experiments/maestro_manifest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maestro-test-selection
+          path: results/manifest/selection.json
+          retention-days: 1
