@@ -82,6 +82,26 @@ if sys.argv[1]=="amt":
     ref=notes(pm.PrettyMIDI(str(work/"maestro.midi")),10,25)
     assert ref,"Empty real reference clip"
     assert infer("maestro_train_smoke",work/"maestro_clip.wav",ref)>0,"No predictions on real clip"
+    # Real recorded piano + deterministic synthetic interference, not a real multitrack.
+    from math import gcd
+    from scipy.signal import resample_poly
+    if clip.ndim==1: clip=np.column_stack((clip,clip))
+    g=gcd(sr,44100)
+    clean=resample_poly(clip,44100//g,sr//g,axis=0)
+    clean=clean[:15*44100]
+    t=np.arange(len(clean))/44100
+    rng=np.random.default_rng(74)
+    other=.08*np.sin(2*np.pi*110*t)+.05*rng.normal(size=len(t))*np.exp(-18*(t%.5))
+    other=np.column_stack((other,other))
+    other*=np.sqrt(np.mean(clean**2)/np.mean(other**2))
+    scale=.9/max(.9,np.max(np.abs(clean)),np.max(np.abs(clean+other)))
+    clean*=scale; other*=scale
+    sf.write(work/"real_clean.wav",clean,44100,subtype="FLOAT")
+    sf.write(work/"real_mix.wav",clean+other,44100,subtype="FLOAT")
+    (work/"real_reference.json").write_text(json.dumps(ref))
+    report["real_mix_design"]={"source":"same MAESTRO train smoke clip, 10-25 s","interference":"synthetic bass and decaying noise; not real multitrack","target_snr_db":0,"seed":74}
+    infer("real_clean_control",work/"real_clean.wav",ref)
+    infer("real_mixture_control",work/"real_mix.wav",ref)
 elif sys.argv[1]=="separation":
     ref=json.loads((work/"reference.json").read_text())
     target=work/"separated/htdemucs_6s/mixture/piano.wav"
@@ -101,4 +121,19 @@ elif sys.argv[1]=="separation":
     report["separation"]={"model":"htdemucs_6s","version":md.version("demucs"),"seconds":elapsed,"input_si_sdr":sisdr(mix,clean),"output_si_sdr":sisdr(stem,clean)}
     save()
     infer("synthetic_separated",target,ref,True)
+    real_ref=json.loads((work/"real_reference.json").read_text())
+    real_target=work/"separated/htdemucs_6s/real_mix/piano.wav"
+    t=time.monotonic()
+    subprocess.run([sys.executable,"-m","demucs","-n","htdemucs_6s","-d","cpu","--shifts","0","--segment","7","-o",str(work/"separated"),str(work/"real_mix.wav")],check=True,timeout=180)
+    elapsed=time.monotonic()-t
+    clean,sr=sf.read(work/"real_clean.wav",always_2d=True)
+    mix,mix_sr=sf.read(work/"real_mix.wav",always_2d=True)
+    stem,rate=sf.read(real_target,always_2d=True)
+    assert sr==rate==mix_sr and clean.shape==mix.shape==stem.shape
+    # Per-channel score prevents stereo cancellation from distorting the metric.
+    report["real_separation"]={"model":"htdemucs_6s","seconds":elapsed,
+        "input_si_sdr_channels":[sisdr(mix[:,i],clean[:,i]) for i in range(2)],
+        "output_si_sdr_channels":[sisdr(stem[:,i],clean[:,i]) for i in range(2)]}
+    save()
+    infer("real_separated_control",real_target,real_ref)
 else: raise ValueError(sys.argv[1])
