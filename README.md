@@ -1,0 +1,39 @@
+# A2midi — research plan
+
+2026-12-13 JST / Status: research plan; no pretrained inference verified yet.
+
+## Objective
+Convert solo piano and mixed music into expressive piano MIDI, optionally extract piano audio, and offer low-latency microphone recognition. Build a reproducible benchmark lab before choosing default engines. Target Windows and mobile-friendly web UI; local processing where practical. Preserve raw timing, note durations, velocity and sustain CC64; distinguish performance MIDI from quantized notation.
+
+## Candidate engines
+- Offline baseline: [Basic Pitch](https://github.com/spotify/basic-pitch) (ONNX; lightweight general-purpose baseline).
+- High-accuracy: [Transkun V2 / V2 Aug](https://github.com/Yujia-Yan/Transkun) (official MAESTRO V3 onset F1 98.32% for V2; note+offset 93.49%, under its own conventions), [Kong high-resolution](https://github.com/bytedance/piano_transcription), [Aria-AMT](https://github.com/EleutherAI/aria-amt) (research-only pending weight terms; original [checkpoint host](https://huggingface.co/datasets/loubb/aria-midi) is CC BY-NC-SA).
+- CPU candidate: [Melodfy v3](https://github.com/HemantKArya/Melodfy), [2026-12-07 author results](https://melodfy.bloomeex.org/blog/melodfy-v3-results-and-architecture/); INT8 ~36 MB; author-reported onset F1 95.65% clean, ~87.8% augmented OOD. GPLv3 code; assess weights separately; no redistribution yet.
+- Streaming: [PitchPlease](https://github.com/markusstrasser/pitchplease) (piano profile 545 KB, author-reported frame F1 .729 and median onset detection 40 ms); [online_amt](https://github.com/jdasam/online_amt); [Onsets & Velocities](https://arxiv.org/abs/2303.04485) (onset/velocity, not complete note-offs).
+- Direct multi-instrument control: [YourMT3](https://github.com/mimbres/YourMT3).
+- Separation: [Demucs htdemucs_6s](https://github.com/facebookresearch/demucs) baseline, BS-Roformer SW via [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) after checking checkpoint provenance/terms. [MVSep piano leaderboard](https://www.mvsep.com/quality_checker/leaderboard/piano/?sort=piano) observed 2026-12-13: BS Roformer SW (UVR5.6) SDR 7.8031 dB, rank 3; higher entries not established as locally usable. [p2midi](https://github.com/madebycm/p2midi) is a prior implementation of separation + AMT; use as reference, not a substitute for independent evaluation.
+- Watchlist: [PianoPoet](https://arxiv.org/abs/2612.11981) (2026-12-07 preprint, deployment not verified).
+
+Reported results use different conventions and datasets; do not rank models by these numbers alone.
+
+## Datasets
+1. Original generated fixtures: known note events, overlapping notes, repeated notes, pedal, silent/no-piano negatives, synthetic mixed stems, controlled SNR. Pipeline checks only, not real-world quality claims.
+2. [MAESTRO v3](https://magenta.withgoogle.com/datasets/maestro): 1276 recordings, 198.7 hours, official test split, CC BY-NC-SA 4.0.
+3. [MAPS](https://zenodo.org/records/18160555) and [MDS](https://github.com/CPJKU/musical_distribution_shift): real piano and distribution shift; verify terms and overlap.
+4. [BabySlakh](https://zenodo.org/records/4603844) for plumbing, held-out [Slakh2100-redux](https://zenodo.org/records/4599666) for mixed audio + isolated stems + MIDI (CC BY 4.0 per upstream; full archive ~104 GB, use subset).
+5. [MoisesDB](https://github.com/moises-ai/moises-db) for real multitrack audio (CC BY-NC-SA 4.0); no aligned MIDI assumed. Restrict to piano-containing recordings; waveform metrics and listening only unless independent labels exist.
+6. ATEPP/Aria-MIDI auto-transcribed MIDI is not independent ground truth; do not use as primary gold labels.
+
+## Evaluation design
+Compare same clips with (a) original clean piano oracle, (b) unseparated mixture, (c) Demucs piano stem, (d) BS-Roformer piano stem, (e) direct multi-instrument transcription. For (a)-(d), cross with available AMT engines. Verify timestamps after resampling and chunking. Report note-onset F1 at 50 ms, onset+offset F1 (50 ms or 20% duration offset tolerance), frame F1, pitch-specific errors, velocity and pedal metrics where supported, SI-SDR/SDR improvement under a fixed definition, CPU/GPU, processing real-time factor (wall seconds/audio seconds), peak RAM, download size, failure rate, live latency p50/p95 and misses separately. Save per-track metrics, configs, versions, hashes, source URLs, license and audio/MIDI artifacts where permitted. No benchmark leakage; reserve held-out tests; no unsupported metrics treated as zero or pass.
+
+## Roadmap
+P0 (current): research & environment inventory.
+P1: deterministic fixtures, common event schema, MIDI IO, benchmark CLI, tests and report. CPU smoke with Basic Pitch + Transkun/Kong where supported; exact dependency/checkpoint pins.
+P2: mixed-audio separation smoke, objective metrics, raw vs separated vs oracle comparison. Evaluate Roformer only after provenance and resources verified.
+P3: browser microphone demo with PitchPlease + stronger causal model; live provisional notes and final offline refinement, separate latency/quality reporting.
+P4: unified local web/Windows UI: audio upload/mic, original/piano/residual A/B, 88-key view, synchronized piano roll, note edits, MIDI/WAV/JSON export, progress and ETA; mobile UI.
+P5: evaluate robustness; choose fast/high-quality defaults only from measured quality and runtime. Explore score following integration later.
+
+## Execution and governance
+Current assistant runtime: Python 3.13.5, torch 2.10.0 CPU, CUDA unavailable, NumPy/SciPy/pretty_midi/ffmpeg available; ONNX Runtime not installed; pretrained checkpoints not cached and outbound DNS to Hugging Face failed. A basic torch operation succeeded, but no pretrained AMT/separation model was run. GitHub Actions standard Linux CPU is a proposed network-enabled fallback, with bounded runtime and explicit cost checks (private repo). Do not launch paid GPU or external services without approval; no dataset/weights or user audio committed. Separate environments (prefer Python 3.11 for legacy packages), license review before redistribution, no telemetry by default. Research and implementation status clearly separated.
