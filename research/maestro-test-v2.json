@@ -1,0 +1,84 @@
+{
+  "source": "https://storage.googleapis.com/magentadata/datasets/maestro/v3.0.0/maestro-v3.0.0.csv",
+  "mirror_revision": "67e586b",
+  "official_sha256": "cb88a64a12971a995dd41852aa3a33879501cf70d01b9a6feb637f4ad8d8ddff",
+  "mirror_sha256": "cb88a64a12971a995dd41852aa3a33879501cf70d01b9a6feb637f4ad8d8ddff",
+  "split_counts": {
+    "train": 962,
+    "validation": 137,
+    "test": 177
+  },
+  "selection_version": "v2",
+  "selection": "deterministic hash rank, one work per normalized composer, duration 35-180s, first 6, no inference-based selection",
+  "cases": [
+    {
+      "canonical_composer": "Domenico Scarlatti",
+      "canonical_title": "Sonata in D Major, K. 96 L. 465",
+      "split": "test",
+      "year": "2008",
+      "midi_filename": "2008/MIDI-Unprocessed_10_R2_2008_01-05_ORIG_MID--AUDIO_10_R2_2008_wav--2.midi",
+      "audio_filename": "2008/MIDI-Unprocessed_10_R2_2008_01-05_ORIG_MID--AUDIO_10_R2_2008_wav--2.wav",
+      "duration": "138.765886875",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    },
+    {
+      "canonical_composer": "Franz Liszt",
+      "canonical_title": "Concert Etude \"Gnomenreigen\"",
+      "split": "test",
+      "year": "2008",
+      "midi_filename": "2008/MIDI-Unprocessed_14_R1_2008_01-05_ORIG_MID--AUDIO_14_R1_2008_wav--3.midi",
+      "audio_filename": "2008/MIDI-Unprocessed_14_R1_2008_01-05_ORIG_MID--AUDIO_14_R1_2008_wav--3.wav",
+      "duration": "168.182257031",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    },
+    {
+      "canonical_composer": "Johann Sebastian Bach",
+      "canonical_title": "Prelude and Fugue in D Major, WTC I, BWV 850",
+      "split": "test",
+      "year": "2011",
+      "midi_filename": "2011/MIDI-Unprocessed_18_R1_2011_MID--AUDIO_R1-D7_07_Track07_wav.midi",
+      "audio_filename": "2011/MIDI-Unprocessed_18_R1_2011_MID--AUDIO_R1-D7_07_Track07_wav.wav",
+      "duration": "174.840904219",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    },
+    {
+      "canonical_composer": "Sergei Rachmaninoff",
+      "canonical_title": "Prelude in G-Sharp Minor,Op. 32 No. 12",
+      "split": "test",
+      "year": "2011",
+      "midi_filename": "2011/MIDI-Unprocessed_03_R2_2011_MID--AUDIO_R2-D1_06_Track06_wav.midi",
+      "audio_filename": "2011/MIDI-Unprocessed_03_R2_2011_MID--AUDIO_R2-D1_06_Track06_wav.wav",
+      "duration": "127.737585938",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    },
+    {
+      "canonical_composer": "Frédéric Chopin",
+      "canonical_title": "Etude Op. 10 No. 12",
+      "split": "test",
+      "year": "2015",
+      "midi_filename": "2015/MIDI-Unprocessed_R1_D1-1-8_mid--AUDIO-from_mp3_06_R1_2015_wav--6.midi",
+      "audio_filename": "2015/MIDI-Unprocessed_R1_D1-1-8_mid--AUDIO-from_mp3_06_R1_2015_wav--6.wav",
+      "duration": "136.134375",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    },
+    {
+      "canonical_composer": "Alexander Scriabin",
+      "canonical_title": "Etude Op. 42, Nos. 4 & 5",
+      "split": "test",
+      "year": "2009",
+      "midi_filename": "2009/MIDI-Unprocessed_02_R1_2009_03-06_ORIG_MID--AUDIO_02_R1_2009_02_R1_2009_04_WAV.midi",
+      "audio_filename": "2009/MIDI-Unprocessed_02_R1_2009_03-06_ORIG_MID--AUDIO_02_R1_2009_02_R1_2009_04_WAV.wav",
+      "duration": "136.315301719",
+      "clip_start_seconds": 10,
+      "clip_duration_seconds": 15
+    }
+  ],
+  "scope": "small official-test subset; model-specific training overlap not independently verified; audio not yet checked",
+  "source_run": 49012195771,
+  "source_commit": "51ddb083ef7d17a0c47c994ae5d0b3e7cb8826"
+}
