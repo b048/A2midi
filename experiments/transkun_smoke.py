@@ -36,6 +36,8 @@ def score(ref,est,offset):
     p,rc,f,_=mir_eval.transcription.precision_recall_f1_overlap(r,rp,e,ep,onset_tolerance=.05,offset_ratio=offset)
     return dict(precision=float(p),recall=float(rc),f1=float(f))
 def main():
+    from midi_eval import evaluate
+    subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name("midi_eval.py"))],check=True)
     import transkun
     report={"scope":"MAESTRO train excerpt 10–25s; feasibility not held-out",
             "model":"Transkun V2 packaged no-pedal-extension checkpoint",
@@ -55,7 +57,8 @@ def main():
         subprocess.run(["curl","--fail","--location","--max-time","90","--max-filesize","150000000","--output",str(p),base+"."+ext],check=True)
         assert digest(p)==expected[ext],f"Dataset hash mismatch: {ext}"
         report["dataset"][ext]={"bytes":p.stat().st_size,"sha256":digest(p)}
-    ref=notes(pm.PrettyMIDI(str(work/"maestro.midi")),10,25)
+    reference_midi=pm.PrettyMIDI(str(work/"maestro.midi"))
+    ref=notes(reference_midi,10,25)
     assert len(ref)==80
     with sf.SoundFile(work/"maestro.wav") as f:
         sr=f.samplerate; f.seek(10*sr); clip=f.read(15*sr)
@@ -71,13 +74,16 @@ def main():
     clean*=scale; other*=scale
     for name,audio in [("real_clean_control",clean),("real_mixture_control",clean+other)]:
         wav=work/(name+".wav"); midi=work/(name+".mid")
-        sf.write(wav,audio,44100,subtype="FLOAT")
+        # PCM16 WAV avoids pydub needing ffprobe for IEEE float WAV.
+        sf.write(wav,audio,44100,subtype="PCM_16")
         t=time.monotonic()
         subprocess.run([sys.executable,"-m","transkun.transcribe",str(wav),str(midi),"--device","cpu"],check=True,timeout=240)
         elapsed=time.monotonic()-t
         m=pm.PrettyMIDI(str(midi)); est=notes(m)
         assert est,"No recognized notes"
         report["cases"][name]={"seconds_including_model_load":elapsed,"audio_seconds":15,"rtf":elapsed/15,"ref_notes":len(ref),"pred_notes":len(est),"onset":score(ref,est,None),"onset_offset":score(ref,est,.2),"pedal_cc64_events":sum(c.number==64 for i in m.instruments for c in i.control_changes)}
+        report["cases"][name]["extended_evaluation"]=evaluate(reference_midi,m,10,15)
+        report["input_encoding"]="PCM_16; same source and mix as FLOAT Basic Pitch control; quantization differs"
         save()
 if __name__=="__main__":
     main()
