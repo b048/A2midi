@@ -81,9 +81,10 @@ def main():
         elapsed=time.monotonic()-t
         m=pm.PrettyMIDI(str(midi)); est=notes(m)
         assert est,"No recognized notes"
-        report["cases"][name]={"seconds_including_model_load":elapsed,"audio_seconds":15,"rtf":elapsed/15,"ref_notes":len(ref),"pred_notes":len(est),"onset":score(ref,est,None),"onset_offset":score(ref,est,.2),"pedal_cc64_events":sum(c.number==64 for i in m.instruments for c in i.control_changes)}
-        report["cases"][name]["extended_evaluation"]=evaluate(reference_midi,m,10,15)
+        report["cases"][name]={"seconds_including_model_load":elapsed,"audio_seconds":15,"rtf":elapsed/15,"ref_notes":len(ref),"pred_notes":len(est),"onset":score(ref,est,None),"onset_offset":score(ref,est,.2),"pedal_cc64_events":sum(bool(c.number==64) for i in m.instruments for c in i.control_changes)}
         report["input_encoding"]="PCM_16; same source and mix as FLOAT Basic Pitch control; quantization differs"
+        save()  # Persist basic inference metrics before optional extended evaluation.
+        report["cases"][name]["extended_evaluation"]=evaluate(reference_midi,m,10,15)
         save()
 if __name__=="__main__":
     main()
