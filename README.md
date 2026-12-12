@@ -1,6 +1,12 @@
 # A2midi — research plan
 
-2026-12-13 JST / Status: research plan; no pretrained inference verified yet.
+2026-12-13 JST / Status: research prototype; Basic Pitch, Transkun V2 and Demucs CPU inference verified. No production app or default model selected yet.
+
+## Measured status (smoke tests, not held-out quality)
+- [Basic Pitch + Demucs](https://github.com/b048/A2midi/actions/runs/49008819543): real piano excerpt plus synthetic interference, onset F1 .804878 clean / .757396 mixture / .792899 separated. Separation SI-SDR improved about 21.22 dB; note-duration score did not improve. Synthetic chord fixture showed a different trend.
+- [Transkun V2](https://github.com/b048/A2midi/actions/runs/49009753706): same excerpt, PCM16 input, onset F1 .981595 clean and mixture; onset+offset .834356/.797546. CPU cold wall time 22.27/21.52 s for 15 s clips. The Basic Pitch timing was warm, so speed is not directly comparable.
+- [Research record](research/2026-12-13-0340-review.md) and [sprint log](research/2026-12-13-sprint.md). All scores above are from one train excerpt or synthetic smoke fixtures; no generalization claim.
+- Next: freeze MAESTRO official-test subset v2 before inference, then paired clean/mix/separated evaluation. Keep both raw and optional separated branches; neither source separation nor any recognition model is a mandatory production default.
 
 ## Objective
 Convert solo piano and mixed music into expressive piano MIDI, optionally extract piano audio, and offer low-latency microphone recognition. Build a reproducible benchmark lab before choosing default engines. Target Windows and mobile-friendly web UI; local processing where practical. Preserve raw timing, note durations, velocity and sustain CC64; distinguish performance MIDI from quantized notation.
