@@ -1,0 +1,51 @@
+name: Transkun V2 CPU feasibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/transkun-smoke.yml', 'experiments/transkun_smoke.py']
+permissions:
+  contents: read
+concurrency:
+  group: a2midi-transkun-smoke
+  cancel-in-progress: false
+jobs:
+  transkun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU PyTorch
+        run: python -m pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install Transkun and evaluation dependencies
+        run: python -m pip install 'numpy==1.26.4' 'transkun==2.0.1' 'soundfile==0.13.1' 'mir_eval==0.8.2'
+      - name: Check syntax
+        run: python -m py_compile experiments/transkun_smoke.py
+      - name: Measure clean and mixed recordings
+        run: python experiments/transkun_smoke.py
+      - name: Save aggregate measurements only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transkun-smoke-results
+          path: results/transkun/report.json
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Report
+        if: always()
+        run: |
+          if [ -f results/transkun/report.json ]; then
+            echo '~~~json' >> "$GITHUB_STEP_SUMMARY"
+            cat results/transkun/report.json >> "$GITHUB_STEP_SUMMARY"
+            echo '' >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python -m pip freeze
