@@ -53,8 +53,10 @@ def run_engine(engine,wav,midi):
     else: raise ValueError("Unsupported engine")
     subprocess.run(cmd,check=True,timeout=900)
 
-def run_demucs(wav,work):
-    subprocess.run([sys.executable,"-m","demucs","-n","htdemucs_6s","-d","cpu","--shifts","0","--segment","7","-o",str(work),str(wav)],check=True,timeout=900)
+def run_demucs(wav,work,preserve_gain=False):
+    cmd=[sys.executable,"-m","demucs","-n","htdemucs_6s","-d","cpu","--shifts","0","--segment","7","-o",str(work)]
+    if preserve_gain: cmd.extend(["--float32","--clip-mode","none"])
+    subprocess.run(cmd+[str(wav)],check=True,timeout=900)
     return work/"htdemucs_6s"/wav.stem
 
 def separate(wav,work,out):
@@ -74,7 +76,7 @@ def separate_all(wav,work,publish):
     """One model invocation, aligned WAV stems, common gain (no per-track normalization)."""
     import soundfile as sf
     import numpy as np
-    folder=run_demucs(wav,work)
+    folder=run_demucs(wav,work,preserve_gain=True)
     expected=sf.info(wav).frames
     info={}
     for name in STEMS:
