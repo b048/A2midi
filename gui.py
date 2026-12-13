@@ -86,7 +86,7 @@ class App:
     def __init__(self,root):
         self.root=root
         root.title("A2midi — local piano transcription")
-        root.geometry("780x680"); root.minsize(640,620)
+        root.geometry("780x720"); root.minsize(640,660)
         root.configure(bg="#131720")
         self.q=queue.Queue(); self.busy=False; self.started=0; self.output=None; self.viewer_env=None
         self.src=tk.StringVar(); self.engine=tk.StringVar(value="")
@@ -120,6 +120,7 @@ class App:
         players=ttk.Frame(panel); players.grid(row=11,column=0,sticky="ew",pady=(4,0)); players.columnconfigure(0,weight=1); players.columnconfigure(1,weight=1)
         self.audition=ttk.Button(players,text="Individual stems / waveforms",command=self.launch_viewer,state="disabled"); self.audition.grid(row=0,column=0,sticky="ew",padx=(0,4))
         self.mixer=ttk.Button(players,text="Sync mixer (≤60s)",command=self.launch_mixer,state="disabled"); self.mixer.grid(row=0,column=1,sticky="ew")
+        self.export_mix=ttk.Button(players,text="Export equal-level mix WAV (all lengths)",command=self.launch_export,state="disabled"); self.export_mix.grid(row=1,column=0,columnspan=2,sticky="ew",pady=(4,0))
         self.log=tk.Text(panel,height=5,bg="#0d1119",fg="#aab7cc",insertbackground="white",wrap="word",state="disabled",font=("Consolas",9))
         self.log.grid(row=12,column=0,sticky="nsew",pady=(8,0)); panel.rowconfigure(12,weight=1)
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -147,7 +148,7 @@ class App:
         self.result.set("No result for this run yet.")
         self.status.set("Preparing or reusing local dependencies (first run may download models).")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer): w.configure(state="disabled")
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer,self.export_mix): w.configure(state="disabled")
         threading.Thread(target=self.worker,args=(cmd,output),daemon=True).start()
     def worker(self,cmd,output):
         try:
@@ -182,8 +183,9 @@ class App:
                 self.open.configure(state="normal")
                 self.audition.configure(state="normal" if self.viewer_env else "disabled")
                 self.mixer.configure(state="normal" if self.viewer_env else "disabled")
+                self.export_mix.configure(state="normal" if self.viewer_env else "disabled")
             elif kind in ("viewer_done","viewer_error","mixer_done","mixer_error"):
-                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal"); self.mixer.configure(state="normal")
+                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal"); self.mixer.configure(state="normal"); self.export_mix.configure(state="normal")
                 if kind in ("viewer_done","mixer_done"):
                     self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
                     try:
@@ -191,6 +193,12 @@ class App:
                         self.status.set("Local synchronized mixer opened. HTML contains audio." if kind=="mixer_done" else "Local stem audition opened. Audio unchanged.")
                     except OSError as e: self.status.set(f"Viewer saved but could not open: {e}")
                 else: self.status.set(f"Viewer failed; conversion retained: {value}")
+            elif kind in ("export_done","export_error"):
+                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal"); self.mixer.configure(state="normal"); self.export_mix.configure(state="normal")
+                if kind=="export_done":
+                    self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
+                    self.status.set(f"Equal-level WAV saved: {value}")
+                else: self.status.set(f"WAV export failed; conversion retained: {value}")
             elif kind=="error":
                 self.status.set(value); self.finish()
         if self.busy: self.elapsed.set(f"Elapsed: {time.monotonic()-self.started:.1f}s | ETA unavailable")
@@ -209,7 +217,7 @@ class App:
         self.busy=True; self.started=time.monotonic()
         self.status.set("Checking stems and preparing local synchronized mixer…" if mixer else "Checking stem hashes and preparing local waveforms…")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer):
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer,self.export_mix):
             w.configure(state="disabled")
         threading.Thread(target=self.viewer_worker,args=(self.output,self.viewer_env,mixer),daemon=True).start()
     def viewer_worker(self,output,python,mixer=False):
@@ -218,6 +226,27 @@ class App:
         except subprocess.CalledProcessError as e:
             self.q.put((prefix+"_error",(e.stderr or str(e))[-500:]))
         except Exception as e: self.q.put((prefix+"_error",str(e)))
+    def launch_export(self):
+        if self.busy or not self.output or not self.viewer_env: return
+        name=filedialog.asksaveasfilename(title="Export equal-level WAV (1/6 master gain)",initialdir=str(self.output),initialfile="mix.wav",defaultextension=".wav",filetypes=[("WAV audio","*.wav")])
+        if not name: return
+        out=Path(name).absolute()
+        if out.exists() or out.is_symlink():
+            self.status.set("WAV export refused: choose a new file; existing files are never overwritten."); return
+        self.busy=True; self.started=time.monotonic()
+        self.status.set("Checking stem hashes and exporting equal-level WAV (not the browser mixer settings)…")
+        self.bar.configure(mode="indeterminate"); self.bar.start(12)
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer,self.export_mix): w.configure(state="disabled")
+        threading.Thread(target=self.export_worker,args=(self.output,self.viewer_env,out),daemon=True).start()
+    def export_worker(self,output,python,out):
+        try:
+            if not python.is_file(): raise FileNotFoundError("Existing separation environment not found; no dependencies installed.")
+            subprocess.run([str(python),str(ROOT/"stem_mix_export.py"),str(output),"--out",str(out)],check=True,capture_output=True,text=True,encoding="utf-8",errors="replace")
+            if not out.is_file(): raise RuntimeError("WAV output missing")
+            self.q.put(("export_done",out))
+        except subprocess.CalledProcessError as e:
+            self.q.put(("export_error",(e.stderr or str(e))[-500:]))
+        except Exception as e: self.q.put(("export_error",str(e)))
     def open_result(self):
         if self.output and self.output.is_dir(): os.startfile(str(self.output))
     def close(self):
