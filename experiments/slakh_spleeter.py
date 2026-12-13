@@ -126,7 +126,13 @@ def main():
     assert env_info["prefix"]!=env_info["base_prefix"] and env_info["spleeter"]=="2.4.2",env_info
     r["separator"]["environment"]=env_info
     save(r)
-    subprocess.run([str(sep_python),"-m","spleeter","separate","-p","spleeter:5stems","-o",str(ROOT/"separated"),str(ROOT/"mix.wav")],check=True,timeout=300)
+    # GitHub Actions sets GITHUB_REPOSITORY to the calling project; override
+    # only for this subprocess so Spleeter uses the official model release.
+    import os
+    env=dict(os.environ,GITHUB_HOST="https://github.com",GITHUB_REPOSITORY="deezer/spleeter",GITHUB_RELEASE="v1.4.0")
+    r["separator"]["official_model_url"]="https://github.com/deezer/spleeter/releases/download/v1.4.0/5stems.tar.gz"
+    save(r)
+    subprocess.run([str(sep_python),"-m","spleeter","separate","-p","spleeter:5stems","-o",str(ROOT/"separated"),str(ROOT/"mix.wav")],env=env,check=True,timeout=300)
     elapsed=time.monotonic()-t
     target=ROOT/"separated/mix/piano.wav"
     stem,rate=sf.read(target,always_2d=True)
