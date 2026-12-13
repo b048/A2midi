@@ -118,7 +118,14 @@ def main():
     r["separator"]={"name":"Spleeter 5stems","version":"2.4.2","device":"CPU"}
     save(r)
     t=time.monotonic()
-    sep_python=pathlib.Path("work/spleeter-venv/bin/python").resolve(strict=True)
+    # Preserve the venv launcher path: resolving its symlink bypasses pyvenv.cfg.
+    sep_python=pathlib.Path("work/spleeter-venv/bin/python").absolute()
+    assert sep_python.is_file()
+    probe=subprocess.check_output([str(sep_python),"-c","import sys,importlib.metadata as m,json; print(json.dumps({'prefix':sys.prefix,'base_prefix':sys.base_prefix,'spleeter':m.version('spleeter')}))"],text=True,timeout=30)
+    env_info=json.loads(probe)
+    assert env_info["prefix"]!=env_info["base_prefix"] and env_info["spleeter"]=="2.4.2",env_info
+    r["separator"]["environment"]=env_info
+    save(r)
     subprocess.run([str(sep_python),"-m","spleeter","separate","-p","spleeter:5stems","-o",str(ROOT/"separated"),str(ROOT/"mix.wav")],check=True,timeout=300)
     elapsed=time.monotonic()-t
     target=ROOT/"separated/mix/piano.wav"
