@@ -46,11 +46,12 @@ def viewer_python(cmd):
         return None
     return ROOT/".venvs"/folder/"Scripts"/"python.exe"
 
-def generate_viewer(output,python):
+def generate_viewer(output,python,mixer=False):
     if not python.is_file():
         raise FileNotFoundError("Existing separation environment not found; no dependencies installed.")
-    out=output/("stem-audition-"+uuid.uuid4().hex+".html")
-    subprocess.run([str(python),str(ROOT/"stem_viewer.py"),str(output),"--out",str(out)],
+    prefix,script=("stem-mixer-","stem_mixer.py") if mixer else ("stem-audition-","stem_viewer.py")
+    out=output/(prefix+uuid.uuid4().hex+".html")
+    subprocess.run([str(python),str(ROOT/script),str(output),"--out",str(out)],
                    check=True,capture_output=True,text=True,encoding="utf-8",errors="replace")
     if not out.is_file(): raise RuntimeError("Viewer output missing")
     return out
@@ -116,7 +117,9 @@ class App:
         ttk.Label(panel,textvariable=self.elapsed).grid(row=8,column=0,sticky="w")
         ttk.Label(panel,textvariable=self.result,wraplength=650).grid(row=9,column=0,sticky="w",pady=8)
         self.open=ttk.Button(panel,text="Open results folder",command=self.open_result,state="disabled"); self.open.grid(row=10,column=0,sticky="ew")
-        self.audition=ttk.Button(panel,text="Listen to six stems / waveforms",command=self.launch_viewer,state="disabled"); self.audition.grid(row=11,column=0,sticky="ew",pady=(4,0))
+        players=ttk.Frame(panel); players.grid(row=11,column=0,sticky="ew",pady=(4,0)); players.columnconfigure(0,weight=1); players.columnconfigure(1,weight=1)
+        self.audition=ttk.Button(players,text="Individual stems / waveforms",command=self.launch_viewer,state="disabled"); self.audition.grid(row=0,column=0,sticky="ew",padx=(0,4))
+        self.mixer=ttk.Button(players,text="Sync mixer (≤60s)",command=self.launch_mixer,state="disabled"); self.mixer.grid(row=0,column=1,sticky="ew")
         self.log=tk.Text(panel,height=5,bg="#0d1119",fg="#aab7cc",insertbackground="white",wrap="word",state="disabled",font=("Consolas",9))
         self.log.grid(row=12,column=0,sticky="nsew",pady=(8,0)); panel.rowconfigure(12,weight=1)
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -144,7 +147,7 @@ class App:
         self.result.set("No result for this run yet.")
         self.status.set("Preparing or reusing local dependencies (first run may download models).")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition): w.configure(state="disabled")
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer): w.configure(state="disabled")
         threading.Thread(target=self.worker,args=(cmd,output),daemon=True).start()
     def worker(self,cmd,output):
         try:
@@ -178,13 +181,14 @@ class App:
                 self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
                 self.open.configure(state="normal")
                 self.audition.configure(state="normal" if self.viewer_env else "disabled")
-            elif kind in ("viewer_done","viewer_error"):
-                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal")
-                if kind=="viewer_done":
+                self.mixer.configure(state="normal" if self.viewer_env else "disabled")
+            elif kind in ("viewer_done","viewer_error","mixer_done","mixer_error"):
+                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal"); self.mixer.configure(state="normal")
+                if kind in ("viewer_done","mixer_done"):
                     self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
                     try:
                         os.startfile(str(value))
-                        self.status.set("Local stem audition opened. Audio unchanged.")
+                        self.status.set("Local synchronized mixer opened. HTML contains audio." if kind=="mixer_done" else "Local stem audition opened. Audio unchanged.")
                     except OSError as e: self.status.set(f"Viewer saved but could not open: {e}")
                 else: self.status.set(f"Viewer failed; conversion retained: {value}")
             elif kind=="error":
@@ -195,19 +199,25 @@ class App:
         self.busy=False; self.bar.stop()
         for w in (self.entry,self.browse,self.check,self.check_all,self.check_audio,self.start): w.configure(state="normal")
         self.sync_mode()
-    def launch_viewer(self):
+    def launch_mixer(self):
+        if self.busy or not self.output or not self.viewer_env: return
+        if not messagebox.askyesno("Local synchronized mixer","This creates a local HTML containing all six audio stems (up to 60 seconds). Do not share it unless authorized to share the audio. Continue?"):
+            return
+        self.launch_viewer(mixer=True)
+    def launch_viewer(self,mixer=False):
         if self.busy or not self.output or not self.viewer_env: return
         self.busy=True; self.started=time.monotonic()
-        self.status.set("Checking stem hashes and preparing local waveforms…")
+        self.status.set("Checking stems and preparing local synchronized mixer…" if mixer else "Checking stem hashes and preparing local waveforms…")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition):
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition,self.mixer):
             w.configure(state="disabled")
-        threading.Thread(target=self.viewer_worker,args=(self.output,self.viewer_env),daemon=True).start()
-    def viewer_worker(self,output,python):
-        try: self.q.put(("viewer_done",generate_viewer(output,python)))
+        threading.Thread(target=self.viewer_worker,args=(self.output,self.viewer_env,mixer),daemon=True).start()
+    def viewer_worker(self,output,python,mixer=False):
+        prefix="mixer" if mixer else "viewer"
+        try: self.q.put((prefix+"_done",generate_viewer(output,python,mixer)))
         except subprocess.CalledProcessError as e:
-            self.q.put(("viewer_error",(e.stderr or str(e))[-500:]))
-        except Exception as e: self.q.put(("viewer_error",str(e)))
+            self.q.put((prefix+"_error",(e.stderr or str(e))[-500:]))
+        except Exception as e: self.q.put((prefix+"_error",str(e)))
     def open_result(self):
         if self.output and self.output.is_dir(): os.startfile(str(self.output))
     def close(self):
