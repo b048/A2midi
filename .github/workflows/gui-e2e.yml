@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['work/cai-a2midi-implementation']
-    paths: ['.github/workflows/gui-e2e.yml','tests/gui_e2e.py']
+    paths: ['.github/workflows/gui-e2e.yml','tests/gui_e2e.py','gui.py','a2midi.py','start_windows.py']
 permissions:
   contents: read
 concurrency:
