@@ -70,7 +70,7 @@ class Contract(unittest.TestCase):
             sf.write(folder/(name+".wav"),np.full((44100,2),.25*(i+1)),44100,subtype="FLOAT")
         return folder
     def test_all_stems(self):
-        with patch.object(a2midi,"run_engine",self.fake_engine),patch.object(a2midi,"run_demucs",self.fake_stems) as sep,patch.object(a2midi.md,"version",return_value="test"):
+        with patch.object(a2midi,"run_engine",self.fake_engine),patch.object(a2midi,"run_demucs",side_effect=self.fake_stems) as sep,patch.object(a2midi.md,"version",return_value="test"):
             report=a2midi.convert(self.src,self.out,"transkun",all_stems=True)
         self.assertEqual(sep.call_count,1)
         self.assertEqual(set(p.name for p in self.out.iterdir()),{"raw.mid","separated.mid","report.json"}|{x+".wav" for x in a2midi.STEMS})
