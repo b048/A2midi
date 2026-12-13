@@ -34,8 +34,8 @@ class GUIContract(unittest.TestCase):
         try:
             app=gui.App(root)
             root.update()
-            self.assertEqual(app.start.cget("state"),"normal")
-            self.assertEqual(app.open.cget("state"),"disabled")
+            self.assertEqual(str(app.start.cget("state")),"normal")
+            self.assertEqual(str(app.open.cget("state")),"disabled")
             app.q.put(("line",'{"stage":"raw","done":1,"total":2}'))
             app.poll()
             self.assertIn("Recognizing original",app.status.get())
@@ -44,7 +44,10 @@ class GUIContract(unittest.TestCase):
             app.q.put(("error","fixture failure"))
             app.poll()
             self.assertFalse(app.busy)
-            self.assertEqual(app.start.cget("state"),"normal")
+            self.assertEqual(str(app.start.cget("state")),"normal")
+            self.assertEqual(str(app.combo.cget("state")),"readonly")
+            self.assertEqual(app.status.get(),"fixture failure")
+            self.assertEqual(str(app.open.cget("state")),"disabled")
         finally: root.destroy()
 
 if __name__=="__main__": unittest.main(verbosity=2)
