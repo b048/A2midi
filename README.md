@@ -11,6 +11,20 @@
 ## Objective
 Convert solo piano and mixed music into expressive piano MIDI, optionally extract piano audio, and offer low-latency microphone recognition. Build a reproducible benchmark lab before choosing default engines. Target Windows and mobile-friendly web UI; local processing where practical. Preserve raw timing, note durations, velocity and sustain CC64; distinguish performance MIDI from quantized notation.
 
+## Local CLI prototype (CI validation pending)
+Python 3.11, CPU; choose an engine explicitly in a fresh virtual environment. For Basic Pitch:
+```sh
+python -m pip install "basic-pitch[onnx]==0.4.0" onnxruntime==1.20.1 numpy==1.26.4 scipy==1.12.0 pretty_midi==0.2.10 soundfile==0.13.1
+python a2midi.py input.wav --engine basic-pitch --out result
+```
+For Transkun, use a separate environment:
+```sh
+python -m pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install transkun==2.0.1 numpy==1.26.4 scipy==1.12.0 pretty_midi==0.2.10 soundfile==0.13.1
+python a2midi.py input.wav --engine transkun --out result
+```
+WAV/FLAC mono or stereo, up to 300 seconds; output folder must not exist. Writes raw.mid and report.json. Optional --separate requires demucs==4.0.1 and CPU PyTorch in the same environment, downloads official htdemucs_6s weights if needed, and adds piano.wav and separated.mid without replacing raw.mid. No automatic fusion, quantization or invented pedal data. Stage progress on stderr; model dependencies can emit their own logs. Windows/macOS and actual optional-separation CLI execution are not yet verified. No production default selected.
+
 ## Candidate engines
 - Offline baseline: [Basic Pitch](https://github.com/spotify/basic-pitch) (ONNX; lightweight general-purpose baseline).
 - High-accuracy: [Transkun V2 / V2 Aug](https://github.com/Yujia-Yan/Transkun) (official MAESTRO V3 onset F1 98.32% for V2; note+offset 93.49%, under its own conventions), [Kong high-resolution](https://github.com/bytedance/piano_transcription), [Aria-AMT](https://github.com/EleutherAI/aria-amt) (research-only pending weight terms; original [checkpoint host](https://huggingface.co/datasets/loubb/aria-midi) is CC BY-NC-SA).
