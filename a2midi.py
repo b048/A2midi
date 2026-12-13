@@ -55,9 +55,13 @@ def run_engine(engine,wav,midi):
 
 def run_demucs(wav,work,preserve_gain=False):
     cmd=[sys.executable,"-m","demucs","-n","htdemucs_6s","-d","cpu","--shifts","0","--segment","7","-o",str(work)]
-    if preserve_gain: cmd.extend(["--float32","--clip-mode","none"])
-    subprocess.run(cmd+[str(wav)],check=True,timeout=900)
-    return work/"htdemucs_6s"/wav.stem
+    folder=work/"htdemucs_6s"/wav.stem
+    if preserve_gain:
+        worker=Path(__file__).resolve().with_name("demucs_worker.py")
+        subprocess.run([sys.executable,str(worker),str(wav),str(folder)],check=True,timeout=900)
+    else:
+        subprocess.run(cmd+[str(wav)],check=True,timeout=900)
+    return folder
 
 def separate(wav,work,out):
     import soundfile as sf
