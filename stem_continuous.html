@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A2midi continuous mixer</title>
+<style>body{max-width:680px;margin:24px auto;padding:0 12px;background:#131720;color:#e5e7eb;font:16px system-ui}section{background:#202735;padding:12px;margin:8px 0;border-radius:8px}input[type=range]{width:100%}button{padding:9px;margin:3px}input{max-width:100%;box-sizing:border-box}label{display:block}</style>
+<h1>Continuous six-stem mixer</h1><p>Experimental local playback. Paste the token shown in the local launcher; audio remains on this computer.</p>
+<label>Session token <input type="password" id="token" autocomplete="off"></label><button id="connect">Connect</button>
+<p id="status" role="status">Disconnected</p><button id="play" disabled>Play</button><button id="pause" disabled>Pause</button><button id="stop" disabled>Stop</button>
+<input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position frame" disabled><p id="clock">0.000 s</p><div id="tracks"></div><script type="module" src="/stem_continuous.mjs"></script></html>
