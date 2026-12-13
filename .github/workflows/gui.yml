@@ -1,0 +1,22 @@
+name: Windows desktop GUI smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['gui.py','GUI.cmd','tests/test_gui.py','.github/workflows/gui.yml']
+permissions:
+  contents: read
+concurrency:
+  group: a2midi-gui
+  cancel-in-progress: false
+jobs:
+  gui:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - run: python tests/test_gui.py
