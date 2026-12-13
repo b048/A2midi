@@ -41,7 +41,7 @@ def main():
                 assert solo["gains"]==[1,0,0,0,0,0] and 0<solo["rms"]<all_mix["rms"]
                 expected=np.sqrt(np.mean(((4096*np.sin(2*np.pi*220*t[:4410])).astype("<i2")/32768/6)**2))
                 assert abs(solo["rms"]-expected)<1e-5,(solo,expected)
-                page.get_by_label("piano volume").fill(".5")
+                page.get_by_label("piano volume").fill("0.5")
                 half=page.evaluate("mixerDiagnostic()");assert abs(half["rms"]-solo["rms"]*.5)<1e-5
                 page.get_by_label("piano Mute").check();silent=page.evaluate("mixerDiagnostic()");assert silent["rms"]==0
                 page.locator("#pause").click();paused=page.evaluate("mixerDiagnostic()")
@@ -51,9 +51,22 @@ def main():
                 page.wait_for_function("document.querySelector('#status').textContent==='Playing in sync'")
                 resumed=page.evaluate("mixerDiagnostic()");assert resumed["sourceCount"]==6 and resumed["position"]>=1.49
                 page.locator("#stop").click();stopped=page.evaluate("mixerDiagnostic()");assert stopped["position"]==0 and stopped["sourceCount"]==0
+                # Natural completion and seeking during active playback.
+                page.locator("#seek").fill("2.7")
+                page.locator("#play").click()
+                page.wait_for_function("document.querySelector('#status').textContent==='Ended'",timeout=5000)
+                ended=page.evaluate("mixerDiagnostic()")
+                assert ended["position"]==3 and ended["sourceCount"]==0 and not ended["playing"]
+                page.locator("#play").click()
+                page.wait_for_function("document.querySelector('#status').textContent==='Playing in sync'")
+                page.locator("#seek").fill("1.2")
+                page.wait_for_function("document.querySelector('#status').textContent==='Playing in sync' && Number(document.querySelector('#seek').value)>=1.2")
+                moved=page.evaluate("mixerDiagnostic()")
+                assert moved["sourceCount"]==6 and moved["position"]>=1.19 and moved["playing"]
+                page.locator("#stop").click()
                 assert not errors,errors
                 assert not external,external
-                print(json.dumps({"mixer":"PASS","browser":browser.version,"all_rms":all_mix["rms"],"solo_rms":solo["rms"],"half_rms":half["rms"],"muted_rms":silent["rms"],"six_sources":True,"seek_pause_stop":True,"mobile_width":390,"external_requests":external,"hardware_audibility":False}))
+                print(json.dumps({"mixer":"PASS","browser":browser.version,"all_rms":all_mix["rms"],"solo_rms":solo["rms"],"half_rms":half["rms"],"muted_rms":silent["rms"],"six_sources":True,"seek_pause_stop":True,"natural_end":True,"active_seek":True,"mobile_width":390,"external_requests":external,"hardware_audibility":False}))
             finally:browser.close()
         assert before=={p.name:digest(p) for p in folder.iterdir()}
         with (folder/"bass.wav").open("ab") as f:f.write(b"bad")
