@@ -1,0 +1,25 @@
+name: SFX adaptive noise development
+on:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['experiments/sfx_noise_adaptive.py','experiments/sfx_noise_dev.py','.github/workflows/sfx-noise-dev.yml']
+permissions:
+  contents: read
+jobs:
+  development:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - run: python experiments/sfx_noise_dev.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sfx-noise-dev-report
+          path: results/sfx_noise_dev/report.json
+          retention-days: 1
