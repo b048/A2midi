@@ -1,0 +1,19 @@
+name: Windows audio-only viewer recovery
+on:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['tests/gui_viewer_recovery.py','.github/workflows/gui-viewer-recovery.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - run: python -m pip install numpy==1.26.4
+      - run: python tests/gui_viewer_recovery.py
