@@ -1,0 +1,91 @@
+name: Six-stem CLI integration
+on:
+  workflow_dispatch:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['.github/workflows/six-stems.yml','a2midi.py','tests/test_cli.py']
+permissions:
+  contents: read
+concurrency:
+  group: a2midi-six-stems
+  cancel-in-progress: false
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU PyTorch
+        run: python -m pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install engines
+        run: python -m pip install 'transkun==2.0.1' 'demucs==4.0.1' 'numpy==1.26.4' 'scipy==1.12.0' 'pretty_midi==0.2.10' 'soundfile==0.13.1'
+      - name: CLI contract regression
+        run: python tests/test_cli.py
+      - name: Verify fixed source and extract clip
+        run: |
+          curl --fail --location --max-time 90 --max-filesize 40000000 --output source.flac 'https://huggingface.co/datasets/J1mmymm/MIMuT_Data_v2/resolve/3a62b3a1c8bb263a6a6ac37559070339ddb81080/data/Slakh2100_redux/test/Track01876/mix.flac'
+          echo '74044d64f7e155b3faa63565e9b9c3d8fc328b506dc5b5cdd7fee927a5a7f23c  source.flac' | sha256sum -c -
+          python - <<'PY'
+          import soundfile as sf
+          with sf.SoundFile("source.flac") as f:
+              assert f.samplerate==44100 and f.channels==1
+              f.seek(10*44100)
+              x=f.read(15*44100)
+              assert len(x)==15*44100
+          sf.write("mixed clip.flac",x,44100,subtype="PCM_24")
+          PY
+      - name: Run dual-branch local CLI
+        run: python a2midi.py 'mixed clip.flac' --engine transkun --out 'dual output' --all-stems
+      - name: Validate files, hashes, timing and no-overwrite
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib,subprocess,sys
+          import soundfile as sf
+          import pretty_midi as pm
+          import numpy as np
+          p=pathlib.Path("dual output")
+          names={"piano","vocals","drums","bass","guitar","other"}
+          assert {x.name for x in p.iterdir()}=={"raw.mid","separated.mid","report.json"}|{n+".wav" for n in names}
+          def digest(f): return hashlib.sha256(f.read_bytes()).hexdigest()
+          r=json.loads((p/"report.json").read_text())
+          assert r["separation_requested"] and r["audio"]["normalized_seconds"]==15
+          assert r["input_sha256"]==digest(pathlib.Path("mixed clip.flac"))
+          for name in ("raw","separated"):
+              m=pm.PrettyMIDI(str(p/(name+".mid")))
+              n=sum(len(i.notes) for i in m.instruments if not i.is_drum)
+              assert n==r["outputs"][name]["notes"] and n>0
+              assert r["outputs"][name]["sha256"]==digest(p/(name+".mid"))
+              assert m.get_end_time()<=16
+          x,sr=sf.read(p/"piano.wav",always_2d=True)
+          assert sr==44100 and x.shape==(15*44100,2) and np.isfinite(x).all() and np.any(x)
+          assert r["separation"]["sha256"]==r["outputs"]["separated"]["input_sha256"]==digest(p/"piano.wav")
+          assert set(r["separation"]["stems"])==names
+          for name in names:
+              a,sr=sf.read(p/(name+".wav"),always_2d=True)
+              meta=r["separation"]["stems"][name]
+              assert sr==44100 and a.shape==(15*44100,2) and np.isfinite(a).all()
+              assert sf.info(p/(name+".wav")).subtype=="PCM_16"
+              assert meta["sha256"]==digest(p/(name+".wav")) and meta["gain"]==r["separation"]["gain"]
+          before={x.name:digest(x) for x in p.iterdir()}
+          cp=subprocess.run([sys.executable,"a2midi.py","mixed clip.flac","--engine","transkun","--out",str(p),"--all-stems"],capture_output=True,text=True)
+          assert cp.returncode!=0 and "already exists" in cp.stderr
+          assert before=={x.name:digest(x) for x in p.iterdir()}
+          assert not list(pathlib.Path(".").glob(".a2midi-*"))
+          print(json.dumps(r,indent=2))
+          print("Six-stem integration PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: six-stem-report
+          path: dual output/report.json
+          retention-days: 1
+          if-no-files-found: warn
