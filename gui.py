@@ -125,7 +125,10 @@ class App:
             elif kind=="done":
                 self.output,summary=value
                 self.result.set(summary); self.status.set("Completed. Original and separated results remain distinct.")
-                self.finish(); self.open.configure(state="normal")
+                self.finish()
+                # ttk.stop() resets the progress value on some Tk builds.
+                self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
+                self.open.configure(state="normal")
             elif kind=="error":
                 self.status.set(value); self.finish()
         if self.busy: self.elapsed.set(f"Elapsed: {time.monotonic()-self.started:.1f}s | ETA unavailable")
