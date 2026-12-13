@@ -1,0 +1,147 @@
+"""Local Windows desktop prototype; model setup and inference run outside Tk thread."""
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+ROOT=Path(__file__).resolve().parent
+STAGES={"normalize":"Preparing audio","raw":"Recognizing original audio","separate":"Separating piano","separated":"Recognizing separated piano","complete":"Conversion complete"}
+ENGINES={"High accuracy — Transkun":"transkun","Lightweight — Basic Pitch":"basic-pitch"}
+
+def parse_progress(line):
+    try:
+        x=json.loads(line)
+        if not isinstance(x,dict): return None
+        stage=x.get("stage")
+        done,total=x.get("done"),x.get("total")
+        if stage not in STAGES or type(done)!=int or type(total)!=int or not 0<=done<=total or total not in (2,4): return None
+        return stage,done,total
+    except (ValueError,TypeError): return None
+
+def build_command(source,output,engine,separate):
+    if engine not in ENGINES.values(): raise ValueError("Select an engine")
+    args=[sys.executable,str(ROOT/"start_windows.py"),"--engine",engine,"--input",str(source),"--out",str(output)]
+    if separate: args.append("--separate")
+    return args
+
+def read_result(output):
+    p=Path(output)
+    r=json.loads((p/"report.json").read_text(encoding="utf-8"))
+    items=[]
+    for name in ("raw","separated"):
+        if name in r["outputs"]:
+            info=r["outputs"][name]
+            if not (p/(name+".mid")).is_file(): raise ValueError("MIDI output missing")
+            items.append(f"{name}: {info['notes']} notes | {info['cc64_events']} pedal events")
+    if not items or "raw" not in r["outputs"]: raise ValueError("Raw result missing")
+    return "\n".join(items)
+
+class App:
+    def __init__(self,root):
+        self.root=root
+        root.title("A2midi — local piano transcription")
+        root.geometry("740x560"); root.minsize(600,510)
+        root.configure(bg="#131720")
+        self.q=queue.Queue(); self.busy=False; self.started=0; self.output=None
+        self.src=tk.StringVar(); self.engine=tk.StringVar(value="")
+        self.sep=tk.BooleanVar(value=False)
+        self.status=tk.StringVar(value="Select audio and an engine to start.")
+        self.result=tk.StringVar(value="No conversion yet.")
+        self.elapsed=tk.StringVar(value="Elapsed: —")
+        style=ttk.Style(root); style.theme_use("clam")
+        style.configure(".",background="#131720",foreground="#e5e7eb",fieldbackground="#222938",font=("Segoe UI",10))
+        style.configure("TButton",padding=8,background="#293548")
+        style.map("TButton",background=[("active","#344966"),("disabled","#202633")])
+        style.configure("TCombobox",fieldbackground="#222938",selectbackground="#222938",selectforeground="#e5e7eb")
+        style.configure("Horizontal.TProgressbar",background="#20b8a6",troughcolor="#293548")
+        panel=ttk.Frame(root,padding=20); panel.pack(fill="both",expand=True); panel.columnconfigure(0,weight=1)
+        ttk.Label(panel,text="A2midi",font=("Segoe UI",24,"bold")).grid(row=0,column=0,sticky="w")
+        ttk.Label(panel,text="Piano audio → expressive MIDI  •  Local processing").grid(row=1,column=0,sticky="w",pady=(0,16))
+        f=ttk.Frame(panel); f.grid(row=2,column=0,sticky="ew"); f.columnconfigure(0,weight=1)
+        self.entry=ttk.Entry(f,textvariable=self.src); self.entry.grid(row=0,column=0,sticky="ew")
+        self.browse=ttk.Button(f,text="Choose audio",command=self.choose); self.browse.grid(row=0,column=1,padx=(8,0))
+        self.combo=ttk.Combobox(panel,textvariable=self.engine,values=list(ENGINES),state="readonly"); self.combo.grid(row=3,column=0,sticky="ew",pady=(10,4))
+        self.check=ttk.Checkbutton(panel,text="Also extract piano (Demucs) — keep original MIDI too",variable=self.sep); self.check.grid(row=4,column=0,sticky="w")
+        self.start=ttk.Button(panel,text="Install / reuse engine and convert",command=self.launch); self.start.grid(row=5,column=0,sticky="ew",pady=12)
+        ttk.Label(panel,textvariable=self.status,wraplength=650).grid(row=6,column=0,sticky="w")
+        self.bar=ttk.Progressbar(panel,mode="indeterminate"); self.bar.grid(row=7,column=0,sticky="ew",pady=6)
+        ttk.Label(panel,textvariable=self.elapsed).grid(row=8,column=0,sticky="w")
+        ttk.Label(panel,textvariable=self.result,wraplength=650).grid(row=9,column=0,sticky="w",pady=8)
+        self.open=ttk.Button(panel,text="Open results folder",command=self.open_result,state="disabled"); self.open.grid(row=10,column=0,sticky="ew")
+        self.log=tk.Text(panel,height=5,bg="#0d1119",fg="#aab7cc",insertbackground="white",wrap="word",state="disabled",font=("Consolas",9))
+        self.log.grid(row=11,column=0,sticky="nsew",pady=(8,0)); panel.rowconfigure(11,weight=1)
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        root.after(100,self.poll)
+    def choose(self):
+        x=filedialog.askopenfilename(filetypes=[("Audio","*.wav *.flac")])
+        if x: self.src.set(x)
+    def launch(self):
+        if self.busy: return
+        src=Path(self.src.get())
+        if not src.is_file() or src.suffix.lower() not in (".wav",".flac"):
+            messagebox.showerror("Input","Choose an existing WAV or FLAC file."); return
+        engine=ENGINES.get(self.engine.get())
+        if not engine: messagebox.showerror("Engine","Select an engine."); return
+        output=ROOT/"outputs"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        try: cmd=build_command(src.resolve(),output,engine,self.sep.get())
+        except ValueError as e: messagebox.showerror("Error",str(e)); return
+        self.busy=True; self.started=time.monotonic(); self.output=None
+        self.result.set("No result for this run yet.")
+        self.status.set("Preparing or reusing local dependencies (first run may download models).")
+        self.bar.configure(mode="indeterminate"); self.bar.start(12)
+        for w in (self.entry,self.browse,self.combo,self.check,self.start,self.open): w.configure(state="disabled")
+        threading.Thread(target=self.worker,args=(cmd,output),daemon=True).start()
+    def worker(self,cmd,output):
+        try:
+            env=dict(os.environ,PYTHONUNBUFFERED="1",PYTHONIOENCODING="utf-8")
+            with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",env=env) as proc:
+                for line in proc.stdout: self.q.put(("line",line.rstrip()))
+                rc=proc.wait()
+            if rc: raise RuntimeError(f"Conversion exited with code {rc}; see log.")
+            self.q.put(("done",(output,read_result(output))))
+        except Exception as e: self.q.put(("error",str(e)))
+    def poll(self):
+        # Bound UI work per tick even when pip emits large logs.
+        for _ in range(150):
+            try: kind,value=self.q.get_nowait()
+            except queue.Empty: break
+            if kind=="line":
+                p=parse_progress(value)
+                if p:
+                    stage,done,total=p
+                    self.status.set(STAGES[stage]+f" ({done}/{total} stages)")
+                    self.bar.stop(); self.bar.configure(mode="determinate",maximum=total,value=done)
+                else:
+                    self.log.configure(state="normal"); self.log.insert("end",value+"\n")
+                    if int(self.log.index("end-1c").split(".")[0])>500: self.log.delete("1.0","100.0")
+                    self.log.see("end"); self.log.configure(state="disabled")
+            elif kind=="done":
+                self.output,summary=value
+                self.result.set(summary); self.status.set("Completed. Original and separated results remain distinct.")
+                self.finish(); self.open.configure(state="normal")
+            elif kind=="error":
+                self.status.set(value); self.finish()
+        if self.busy: self.elapsed.set(f"Elapsed: {time.monotonic()-self.started:.1f}s | ETA unavailable")
+        self.root.after(100,self.poll)
+    def finish(self):
+        self.busy=False; self.bar.stop()
+        for w in (self.entry,self.browse,self.check,self.start): w.configure(state="normal")
+        self.combo.configure(state="readonly")
+    def open_result(self):
+        if self.output and self.output.is_dir(): os.startfile(str(self.output))
+    def close(self):
+        if self.busy:
+            messagebox.showinfo("Running","Wait for the current local conversion to finish before closing.")
+            return
+        self.root.destroy()
+
+def main():
+    root=tk.Tk(); App(root); root.mainloop()
+if __name__=="__main__": main()
