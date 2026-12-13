@@ -1,0 +1,17 @@
+.venvs/
+.venv/
+outputs/
+work/
+results/
+.a2midi-*/
+__pycache__/
+*.pyc
+*.wav
+*.flac
+*.mp3
+*.mid
+*.midi
+*.pt
+*.pth
+*.onnx
+*.ckpt
