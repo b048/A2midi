@@ -1,0 +1,17 @@
+name: Local PCM transport contract
+on:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['stem_transport.py','tests/test_stem_transport.py','.github/workflows/stem-transport.yml']
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python tests/test_stem_transport.py
