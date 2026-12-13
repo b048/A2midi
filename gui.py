@@ -6,6 +6,7 @@ import queue
 import subprocess
 import sys
 import threading
+import uuid
 import time
 from datetime import datetime
 import tkinter as tk
@@ -33,6 +34,26 @@ def build_command(source,output,engine,separate,all_stems=False,audio_only=False
     if all_stems: args.append("--all-stems")
     elif separate: args.append("--separate")
     return args
+
+def viewer_python(cmd):
+    if "--audio-only" in cmd:
+        folder="demucs-only"
+    elif "--all-stems" in cmd:
+        engine=cmd[cmd.index("--engine")+1]
+        if engine not in ENGINES.values(): raise ValueError("Unknown viewer environment")
+        folder=engine+"-demucs"
+    else:
+        return None
+    return ROOT/".venvs"/folder/"Scripts"/"python.exe"
+
+def generate_viewer(output,python):
+    if not python.is_file():
+        raise FileNotFoundError("Existing separation environment not found; no dependencies installed.")
+    out=output/("stem-audition-"+uuid.uuid4().hex+".html")
+    subprocess.run([str(python),str(ROOT/"stem_viewer.py"),str(output),"--out",str(out)],
+                   check=True,capture_output=True,text=True,encoding="utf-8",errors="replace")
+    if not out.is_file(): raise RuntimeError("Viewer output missing")
+    return out
 
 def read_result(output,expect_all=False,audio_only=False):
     p=Path(output)
@@ -66,7 +87,7 @@ class App:
         root.title("A2midi — local piano transcription")
         root.geometry("780x680"); root.minsize(640,620)
         root.configure(bg="#131720")
-        self.q=queue.Queue(); self.busy=False; self.started=0; self.output=None
+        self.q=queue.Queue(); self.busy=False; self.started=0; self.output=None; self.viewer_env=None
         self.src=tk.StringVar(); self.engine=tk.StringVar(value="")
         self.sep=tk.BooleanVar(value=False); self.all_stems=tk.BooleanVar(value=False); self.audio_only=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="Select audio and an engine to start.")
@@ -95,8 +116,9 @@ class App:
         ttk.Label(panel,textvariable=self.elapsed).grid(row=8,column=0,sticky="w")
         ttk.Label(panel,textvariable=self.result,wraplength=650).grid(row=9,column=0,sticky="w",pady=8)
         self.open=ttk.Button(panel,text="Open results folder",command=self.open_result,state="disabled"); self.open.grid(row=10,column=0,sticky="ew")
+        self.audition=ttk.Button(panel,text="Listen to six stems / waveforms",command=self.launch_viewer,state="disabled"); self.audition.grid(row=11,column=0,sticky="ew",pady=(4,0))
         self.log=tk.Text(panel,height=5,bg="#0d1119",fg="#aab7cc",insertbackground="white",wrap="word",state="disabled",font=("Consolas",9))
-        self.log.grid(row=11,column=0,sticky="nsew",pady=(8,0)); panel.rowconfigure(11,weight=1)
+        self.log.grid(row=12,column=0,sticky="nsew",pady=(8,0)); panel.rowconfigure(12,weight=1)
         root.protocol("WM_DELETE_WINDOW",self.close)
         root.after(100,self.poll)
     def sync_mode(self):
@@ -118,11 +140,11 @@ class App:
         output=ROOT/"outputs"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         try: cmd=build_command(src.resolve(),output,engine,self.sep.get(),self.all_stems.get(),self.audio_only.get())
         except ValueError as e: messagebox.showerror("Error",str(e)); return
-        self.busy=True; self.started=time.monotonic(); self.output=None
+        self.busy=True; self.started=time.monotonic(); self.output=None; self.viewer_env=None
         self.result.set("No result for this run yet.")
         self.status.set("Preparing or reusing local dependencies (first run may download models).")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open): w.configure(state="disabled")
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition): w.configure(state="disabled")
         threading.Thread(target=self.worker,args=(cmd,output),daemon=True).start()
     def worker(self,cmd,output):
         try:
@@ -131,7 +153,7 @@ class App:
                 for line in proc.stdout: self.q.put(("line",line.rstrip()))
                 rc=proc.wait()
             if rc: raise RuntimeError(f"Conversion exited with code {rc}; see log.")
-            self.q.put(("done",(output,read_result(output,expect_all="--all-stems" in cmd,audio_only="--audio-only" in cmd))))
+            self.q.put(("done",(output,read_result(output,expect_all="--all-stems" in cmd,audio_only="--audio-only" in cmd),viewer_python(cmd))))
         except Exception as e: self.q.put(("error",str(e)))
     def poll(self):
         # Bound UI work per tick even when pip emits large logs.
@@ -149,12 +171,22 @@ class App:
                     if int(self.log.index("end-1c").split(".")[0])>500: self.log.delete("1.0","100.0")
                     self.log.see("end"); self.log.configure(state="disabled")
             elif kind=="done":
-                self.output,summary=value
+                self.output,summary,self.viewer_env=value
                 self.result.set(summary); self.status.set("Completed. Original and separated results remain distinct.")
                 self.finish()
                 # ttk.stop() resets the progress value on some Tk builds.
                 self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
                 self.open.configure(state="normal")
+                self.audition.configure(state="normal" if self.viewer_env else "disabled")
+            elif kind in ("viewer_done","viewer_error"):
+                self.finish(); self.open.configure(state="normal"); self.audition.configure(state="normal")
+                if kind=="viewer_done":
+                    self.bar.configure(mode="determinate",value=float(self.bar.cget("maximum")))
+                    try:
+                        os.startfile(str(value))
+                        self.status.set("Local stem audition opened. Audio unchanged.")
+                    except OSError as e: self.status.set(f"Viewer saved but could not open: {e}")
+                else: self.status.set(f"Viewer failed; conversion retained: {value}")
             elif kind=="error":
                 self.status.set(value); self.finish()
         if self.busy: self.elapsed.set(f"Elapsed: {time.monotonic()-self.started:.1f}s | ETA unavailable")
@@ -163,6 +195,19 @@ class App:
         self.busy=False; self.bar.stop()
         for w in (self.entry,self.browse,self.check,self.check_all,self.check_audio,self.start): w.configure(state="normal")
         self.sync_mode()
+    def launch_viewer(self):
+        if self.busy or not self.output or not self.viewer_env: return
+        self.busy=True; self.started=time.monotonic()
+        self.status.set("Checking stem hashes and preparing local waveforms…")
+        self.bar.configure(mode="indeterminate"); self.bar.start(12)
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.check_audio,self.start,self.open,self.audition):
+            w.configure(state="disabled")
+        threading.Thread(target=self.viewer_worker,args=(self.output,self.viewer_env),daemon=True).start()
+    def viewer_worker(self,output,python):
+        try: self.q.put(("viewer_done",generate_viewer(output,python)))
+        except subprocess.CalledProcessError as e:
+            self.q.put(("viewer_error",(e.stderr or str(e))[-500:]))
+        except Exception as e: self.q.put(("viewer_error",str(e)))
     def open_result(self):
         if self.output and self.output.is_dir(): os.startfile(str(self.output))
     def close(self):

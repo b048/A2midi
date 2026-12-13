@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import time
 import tkinter as tk
+from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import gui
 
@@ -55,6 +56,26 @@ def main():
                 assert meta["frames"]==15*44100 and meta["channels"]==2 and meta["sample_rate"]==44100
             assert "separated" in report["outputs"]
             assert any("Separating audio stems" in s for s in seen)
+            assert str(app.audition.cget("state"))=="normal"
+            before={n:hashlib.sha256((p/(n+".wav")).read_bytes()).hexdigest() for n in names}
+            with patch("gui.os.startfile") as opener:
+                app.audition.invoke()
+                assert app.busy
+                vt=time.monotonic()
+                while app.busy and time.monotonic()-vt<60:
+                    root.update()
+                    time.sleep(.05)
+                assert not app.busy, "Viewer timed out"
+                assert app.status.get().startswith("Local stem audition opened."),app.status.get()
+                opener.assert_called_once()
+                viewer=Path(opener.call_args.args[0])
+                assert viewer.is_file() and viewer.parent==p
+                assert viewer.read_text(encoding="utf-8").count("<audio controls")==6
+            assert before=={n:hashlib.sha256((p/(n+".wav")).read_bytes()).hexdigest() for n in names}
+            assert app.output==p and str(app.audition.cget("state"))=="normal"
+            print("GUI_STEM_VIEWER_PASS",flush=True)
+        else:
+            assert str(app.audition.cget("state"))=="disabled"
         print(json.dumps({"all_stems":app.all_stems.get(),"gui_e2e":"PASS","event_loop_ticks":ticks,"wall_seconds":time.monotonic()-t,
                           "observed_stages":seen,"raw_notes":raw["notes"],"cc64":raw["cc64_events"],
                           "model_seconds":raw["seconds"]},indent=2),flush=True)
