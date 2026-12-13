@@ -35,6 +35,19 @@ class GUIContract(unittest.TestCase):
             self.assertIn("6 WAV stems",gui.read_result(p,expect_all=True))
             (p/"other.wav").unlink()
             with self.assertRaises(ValueError): gui.read_result(p,expect_all=True)
+    def test_audio_only_command(self):
+        cmd=gui.build_command("a.wav","out",None,False,False,True)
+        self.assertIn("--audio-only",cmd)
+        self.assertNotIn("--engine",cmd)
+    def test_audio_only_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            names=("piano","vocals","drums","bass","guitar","other")
+            (p/"report.json").write_text(json.dumps({"mode":"separation-only","separation":{"stems":{n:{} for n in names}}}))
+            for n in names: (p/(n+".wav")).touch()
+            self.assertIn("No MIDI",gui.read_result(p,audio_only=True))
+            (p/"raw.mid").touch()
+            with self.assertRaises(ValueError): gui.read_result(p,audio_only=True)
     def test_bad_engine(self):
         with self.assertRaises(ValueError): gui.build_command("a","b","unknown",False)
     def test_output(self):
@@ -53,6 +66,10 @@ class GUIContract(unittest.TestCase):
             root.update()
             self.assertEqual(str(app.start.cget("state")),"normal")
             self.assertEqual(str(app.open.cget("state")),"disabled")
+            app.check_audio.invoke()
+            self.assertEqual(str(app.combo.cget("state")),"disabled")
+            app.check_audio.invoke()
+            self.assertEqual(str(app.combo.cget("state")),"readonly")
             app.q.put(("line",'{"stage":"raw","done":1,"total":2}'))
             app.poll()
             self.assertIn("Recognizing original",app.status.get())

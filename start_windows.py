@@ -16,11 +16,11 @@ def execute(args):
 def setup(engine,separate=False):
     if sys.version_info[:2]!=(3,11):
         raise RuntimeError("Install Python 3.11 (64-bit) from python.org, then restart START.cmd.")
-    folder=ROOT/".venvs"/(engine+("-demucs" if separate else ""))
+    folder=ROOT/".venvs"/("demucs-only" if engine is None else engine+("-demucs" if separate else ""))
     python=folder/"Scripts"/"python.exe"
     marker=folder/"ready.json"
-    pkgs=COMMON+PACKAGES[engine]+(["demucs==4.0.1"] if separate else [])
-    torch=engine=="transkun" or separate
+    pkgs=([x for x in COMMON if not x.startswith("pretty_midi==")]+["demucs==4.0.1"] if engine is None else COMMON+PACKAGES[engine]+(["demucs==4.0.1"] if separate else []))
+    torch=engine is None or engine=="transkun" or separate
     spec={"packages":pkgs,"torch_cpu":torch,"python":"3.11"}
     if python.is_file() and marker.is_file():
         try:
@@ -47,9 +47,11 @@ def main():
     p.add_argument("--out",type=Path)
     p.add_argument("--separate",action="store_true")
     p.add_argument("--all-stems",action="store_true")
+    p.add_argument("--audio-only",action="store_true")
     p.add_argument("--setup-only",action="store_true")
     a=p.parse_args()
-    if a.engine is None:
+    if a.audio_only and (a.engine or a.separate or a.all_stems): p.error("--audio-only cannot be combined with MIDI options")
+    if a.engine is None and not a.audio_only:
         choice=input("Choose engine: 1=Basic Pitch (fast), 2=Transkun (piano) [1/2]: ").strip()
         if choice not in ("1","2"): raise ValueError("Choose 1 or 2")
         a.engine={"1":"basic-pitch","2":"transkun"}[choice]
@@ -69,9 +71,12 @@ def main():
     if a.setup_only: return 0
     out=a.out or ROOT/"outputs"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out.parent.mkdir(parents=True,exist_ok=True)
-    cmd=[python,ROOT/"a2midi.py",a.input,"--engine",a.engine,"--out",out]
-    if a.all_stems: cmd.append("--all-stems")
-    elif a.separate: cmd.append("--separate")
+    if a.audio_only:
+        cmd=[python,ROOT/"separate_audio.py",a.input,"--out",out]
+    else:
+        cmd=[python,ROOT/"a2midi.py",a.input,"--engine",a.engine,"--out",out]
+        if a.all_stems: cmd.append("--all-stems")
+        elif a.separate: cmd.append("--separate")
     execute(cmd)
     print("Output:",out)
     return 0

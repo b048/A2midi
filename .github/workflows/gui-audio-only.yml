@@ -1,0 +1,38 @@
+name: Windows GUI audio-only
+on:
+  workflow_dispatch:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['.github/workflows/gui-audio-only.yml','tests/gui_audio_only.py','separate_audio.py']
+permissions:
+  contents: read
+jobs:
+  gui:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Bootstrap Demucs only
+        shell: cmd
+        run: START.cmd --audio-only --setup-only
+      - name: Generate original fixture
+        shell: pwsh
+        run: |
+          & .venvs/demucs-only/Scripts/python.exe -c "import importlib.util as u; assert u.find_spec('transkun') is None and u.find_spec('basic_pitch') is None; from experiments.synth_sfx_fixture import fixture,RATE; import soundfile as sf; sf.write('audio only input.wav',fixture()[1],RATE,subtype='PCM_16')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: python tests/gui_audio_only.py "audio only input.wav"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-audio-only-report
+          path: outputs/*/report.json
+          retention-days: 1
+          if-no-files-found: warn
