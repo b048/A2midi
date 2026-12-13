@@ -18,6 +18,23 @@ class GUIContract(unittest.TestCase):
         self.assertIn("my audio.wav",cmd)
         self.assertIn("my output",cmd)
         self.assertIn("transkun",cmd)
+    def test_all_stems_command(self):
+        cmd=gui.build_command("input.wav","output","transkun",False,True)
+        self.assertEqual(cmd[-1],"--all-stems")
+        self.assertNotIn("--separate",cmd)
+    def test_all_stems_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            (p/"raw.mid").touch()
+            (p/"separated.mid").touch()
+            names=("piano","vocals","drums","bass","guitar","other")
+            r={"outputs":{"raw":{"notes":1,"cc64_events":0},"separated":{"notes":1,"cc64_events":0}},
+               "separation":{"stems":{n:{} for n in names}}}
+            (p/"report.json").write_text(json.dumps(r))
+            for n in names: (p/(n+".wav")).touch()
+            self.assertIn("6 WAV stems",gui.read_result(p,expect_all=True))
+            (p/"other.wav").unlink()
+            with self.assertRaises(ValueError): gui.read_result(p,expect_all=True)
     def test_bad_engine(self):
         with self.assertRaises(ValueError): gui.build_command("a","b","unknown",False)
     def test_output(self):
@@ -46,6 +63,7 @@ class GUIContract(unittest.TestCase):
             self.assertFalse(app.busy)
             self.assertEqual(str(app.start.cget("state")),"normal")
             self.assertEqual(str(app.combo.cget("state")),"readonly")
+            self.assertEqual(str(app.check_all.cget("state")),"normal")
             self.assertEqual(app.status.get(),"fixture failure")
             self.assertEqual(str(app.open.cget("state")),"disabled")
         finally: root.destroy()

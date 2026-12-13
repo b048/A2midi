@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 ROOT=Path(__file__).resolve().parent
-STAGES={"normalize":"Preparing audio","raw":"Recognizing original audio","separate":"Separating piano","separated":"Recognizing separated piano","complete":"Conversion complete"}
+STAGES={"normalize":"Preparing audio","raw":"Recognizing original audio","separate":"Separating audio stems","separated":"Recognizing separated piano","complete":"Conversion complete"}
 ENGINES={"High accuracy — Transkun":"transkun","Lightweight — Basic Pitch":"basic-pitch"}
 
 def parse_progress(line):
@@ -25,13 +25,14 @@ def parse_progress(line):
         return stage,done,total
     except (ValueError,TypeError): return None
 
-def build_command(source,output,engine,separate):
+def build_command(source,output,engine,separate,all_stems=False):
     if engine not in ENGINES.values(): raise ValueError("Select an engine")
     args=[sys.executable,str(ROOT/"start_windows.py"),"--engine",engine,"--input",str(source),"--out",str(output)]
-    if separate: args.append("--separate")
+    if all_stems: args.append("--all-stems")
+    elif separate: args.append("--separate")
     return args
 
-def read_result(output):
+def read_result(output,expect_all=False):
     p=Path(output)
     r=json.loads((p/"report.json").read_text(encoding="utf-8"))
     items=[]
@@ -41,17 +42,25 @@ def read_result(output):
             if not (p/(name+".mid")).is_file(): raise ValueError("MIDI output missing")
             items.append(f"{name}: {info['notes']} notes | {info['cc64_events']} pedal events")
     if not items or "raw" not in r["outputs"]: raise ValueError("Raw result missing")
+    stems=r.get("separation",{}).get("stems")
+    if expect_all or stems is not None:
+        names=("piano","vocals","drums","bass","guitar","other")
+        if not isinstance(stems,dict) or set(stems)!=set(names): raise ValueError("Six-stem report incomplete")
+        if "separated" not in r["outputs"]: raise ValueError("Separated MIDI missing")
+        if any(not (p/(n+".wav")).is_file() for n in names): raise ValueError("Stem audio missing")
+        items.append("6 WAV stems: piano, vocals, drums, bass, guitar, other")
+        items.append("Other may include synth/effects; not isolated synth.")
     return "\n".join(items)
 
 class App:
     def __init__(self,root):
         self.root=root
         root.title("A2midi — local piano transcription")
-        root.geometry("740x560"); root.minsize(600,510)
+        root.geometry("780x650"); root.minsize(640,590)
         root.configure(bg="#131720")
         self.q=queue.Queue(); self.busy=False; self.started=0; self.output=None
         self.src=tk.StringVar(); self.engine=tk.StringVar(value="")
-        self.sep=tk.BooleanVar(value=False)
+        self.sep=tk.BooleanVar(value=False); self.all_stems=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="Select audio and an engine to start.")
         self.result=tk.StringVar(value="No conversion yet.")
         self.elapsed=tk.StringVar(value="Elapsed: —")
@@ -68,7 +77,9 @@ class App:
         self.entry=ttk.Entry(f,textvariable=self.src); self.entry.grid(row=0,column=0,sticky="ew")
         self.browse=ttk.Button(f,text="Choose audio",command=self.choose); self.browse.grid(row=0,column=1,padx=(8,0))
         self.combo=ttk.Combobox(panel,textvariable=self.engine,values=list(ENGINES),state="readonly"); self.combo.grid(row=3,column=0,sticky="ew",pady=(10,4))
-        self.check=ttk.Checkbutton(panel,text="Also extract piano (Demucs) — keep original MIDI too",variable=self.sep); self.check.grid(row=4,column=0,sticky="w")
+        options=ttk.Frame(panel); options.grid(row=4,column=0,sticky="ew")
+        self.check=ttk.Checkbutton(options,text="Extract piano (Demucs) — keep original MIDI too",variable=self.sep); self.check.pack(anchor="w")
+        self.check_all=ttk.Checkbutton(options,text="Export all six audio stems (includes piano MIDI conversion)",variable=self.all_stems); self.check_all.pack(anchor="w")
         self.start=ttk.Button(panel,text="Install / reuse engine and convert",command=self.launch); self.start.grid(row=5,column=0,sticky="ew",pady=12)
         ttk.Label(panel,textvariable=self.status,wraplength=650).grid(row=6,column=0,sticky="w")
         self.bar=ttk.Progressbar(panel,mode="indeterminate"); self.bar.grid(row=7,column=0,sticky="ew",pady=6)
@@ -90,13 +101,13 @@ class App:
         engine=ENGINES.get(self.engine.get())
         if not engine: messagebox.showerror("Engine","Select an engine."); return
         output=ROOT/"outputs"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        try: cmd=build_command(src.resolve(),output,engine,self.sep.get())
+        try: cmd=build_command(src.resolve(),output,engine,self.sep.get(),self.all_stems.get())
         except ValueError as e: messagebox.showerror("Error",str(e)); return
         self.busy=True; self.started=time.monotonic(); self.output=None
         self.result.set("No result for this run yet.")
         self.status.set("Preparing or reusing local dependencies (first run may download models).")
         self.bar.configure(mode="indeterminate"); self.bar.start(12)
-        for w in (self.entry,self.browse,self.combo,self.check,self.start,self.open): w.configure(state="disabled")
+        for w in (self.entry,self.browse,self.combo,self.check,self.check_all,self.start,self.open): w.configure(state="disabled")
         threading.Thread(target=self.worker,args=(cmd,output),daemon=True).start()
     def worker(self,cmd,output):
         try:
@@ -105,7 +116,7 @@ class App:
                 for line in proc.stdout: self.q.put(("line",line.rstrip()))
                 rc=proc.wait()
             if rc: raise RuntimeError(f"Conversion exited with code {rc}; see log.")
-            self.q.put(("done",(output,read_result(output))))
+            self.q.put(("done",(output,read_result(output,expect_all="--all-stems" in cmd))))
         except Exception as e: self.q.put(("error",str(e)))
     def poll(self):
         # Bound UI work per tick even when pip emits large logs.
@@ -135,7 +146,7 @@ class App:
         self.root.after(100,self.poll)
     def finish(self):
         self.busy=False; self.bar.stop()
-        for w in (self.entry,self.browse,self.check,self.start): w.configure(state="normal")
+        for w in (self.entry,self.browse,self.check,self.check_all,self.start): w.configure(state="normal")
         self.combo.configure(state="readonly")
     def open_result(self):
         if self.output and self.output.is_dir(): os.startfile(str(self.output))

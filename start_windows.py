@@ -46,6 +46,7 @@ def main():
     p.add_argument("--input",type=Path)
     p.add_argument("--out",type=Path)
     p.add_argument("--separate",action="store_true")
+    p.add_argument("--all-stems",action="store_true")
     p.add_argument("--setup-only",action="store_true")
     a=p.parse_args()
     if a.engine is None:
@@ -64,12 +65,13 @@ def main():
         if not chosen: return 0
         a.input=Path(chosen)
     if not a.setup_only and not a.input.is_file(): raise ValueError("Input not found")
-    python=setup(a.engine,a.separate)
+    python=setup(a.engine,a.separate or a.all_stems)
     if a.setup_only: return 0
     out=a.out or ROOT/"outputs"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out.parent.mkdir(parents=True,exist_ok=True)
     cmd=[python,ROOT/"a2midi.py",a.input,"--engine",a.engine,"--out",out]
-    if a.separate: cmd.append("--separate")
+    if a.all_stems: cmd.append("--all-stems")
+    elif a.separate: cmd.append("--separate")
     execute(cmd)
     print("Output:",out)
     return 0

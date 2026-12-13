@@ -18,11 +18,13 @@ def main():
         app.src.set(str(source))
         app.engine.set(next(k for k,v in gui.ENGINES.items() if v=="transkun"))
         app.sep.set(False)
+        app.all_stems.set("--all-stems" in sys.argv[2:])
         root.update()
         t=time.monotonic()
         app.start.invoke()
         assert app.busy,"Start button did not launch"
         assert str(app.start.cget("state"))=="disabled"
+        assert str(app.check_all.cget("state"))=="disabled"
         ticks=0
         while app.busy and time.monotonic()-t<600:
             root.update()
@@ -43,7 +45,17 @@ def main():
         assert raw["sha256"]==hashlib.sha256((p/"raw.mid").read_bytes()).hexdigest()
         assert report["input_sha256"]==hashlib.sha256(source.read_bytes()).hexdigest()
         assert str(raw["notes"])+" notes" in app.result.get()
-        print(json.dumps({"gui_e2e":"PASS","event_loop_ticks":ticks,"wall_seconds":time.monotonic()-t,
+        if app.all_stems.get():
+            names={"piano","vocals","drums","bass","guitar","other"}
+            assert "6 WAV stems" in app.result.get()
+            assert set(report["separation"]["stems"])==names
+            for n in names:
+                meta=report["separation"]["stems"][n]
+                assert meta["sha256"]==hashlib.sha256((p/(n+".wav")).read_bytes()).hexdigest()
+                assert meta["frames"]==15*44100 and meta["channels"]==2 and meta["sample_rate"]==44100
+            assert "separated" in report["outputs"]
+            assert any("Separating audio stems" in s for s in seen)
+        print(json.dumps({"all_stems":app.all_stems.get(),"gui_e2e":"PASS","event_loop_ticks":ticks,"wall_seconds":time.monotonic()-t,
                           "observed_stages":seen,"raw_notes":raw["notes"],"cc64":raw["cc64_events"],
                           "model_seconds":raw["seconds"]},indent=2),flush=True)
     finally:
