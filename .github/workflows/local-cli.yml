@@ -1,0 +1,76 @@
+name: Local CLI CPU smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['a2midi.py', 'tests/test_cli.py', '.github/workflows/local-cli.yml']
+permissions:
+  contents: read
+concurrency:
+  group: a2midi-local-cli
+  cancel-in-progress: false
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        engine: [basic-pitch, transkun]
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU PyTorch
+        if: matrix.engine == 'transkun'
+        run: python -m pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install engine
+        run: |
+          if [ "${{ matrix.engine }}" = transkun ]; then
+            python -m pip install 'transkun==2.0.1' 'numpy==1.26.4' 'scipy==1.12.0' 'pretty_midi==0.2.10' 'soundfile==0.13.1'
+          else
+            python -m pip install 'basic-pitch[onnx]==0.4.0' 'onnxruntime==1.20.1' 'numpy==1.26.4' 'scipy==1.12.0' 'pretty_midi==0.2.10' 'soundfile==0.13.1'
+          fi
+      - name: Test CLI contract
+        run: python tests/test_cli.py
+      - name: Generate original fixture
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import soundfile as sf
+          sr=44100
+          a=np.zeros(4*sr)
+          for start,f in [(0.2,261.6256),(1.2,329.6276),(2.2,391.9954)]:
+              t=np.arange(sr*3//4)/sr
+              x=sum(np.sin(2*np.pi*f*k*t)/k for k in range(1,5))
+              x*=np.minimum(1,t/.01)*np.exp(-3*t)*np.minimum(1,(.75-t)/.04)
+              i=round(start*sr)
+              a[i:i+len(x)]+=x*.2
+          sf.write("fixture.wav",a,sr)
+          PY
+      - name: Run actual CLI model
+        run: python a2midi.py fixture.wav --engine "${{ matrix.engine }}" --out output
+      - name: Verify output
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("output/report.json").read_text())
+          assert r["outputs"]["raw"]["notes"]>0, "No notes on nonempty smoke fixture"
+          assert Path("output/raw.mid").is_file()
+          print(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-cli-${{ matrix.engine }}-report
+          path: output/report.json
+          retention-days: 1
+          if-no-files-found: warn
