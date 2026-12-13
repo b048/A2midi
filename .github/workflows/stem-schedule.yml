@@ -1,0 +1,17 @@
+name: Bounded continuous PCM schedule
+on:
+  push:
+    branches: ['work/cai-a2midi-implementation']
+    paths: ['stem_schedule.mjs','tests/stem_schedule_test.mjs','.github/workflows/stem-schedule.yml']
+permissions:
+  contents: read
+jobs:
+  schedule:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/stem_schedule_test.mjs
